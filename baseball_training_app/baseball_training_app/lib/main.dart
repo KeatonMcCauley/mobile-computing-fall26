@@ -4,14 +4,24 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:http/http.dart' as http;
 import 'package:firebase_core/firebase_core.dart';
+
 import 'firebase_options.dart';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_ai/firebase_ai.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+
+  await FirebaseAppCheck.instance.activate(
+  providerAndroid: const AndroidDebugProvider(),
+);
 
   runApp(
     ChangeNotifierProvider(
@@ -20,7 +30,6 @@ void main() async {
     ),
   );
 }
-
 // PROVIDER
 
 class AppProvider extends ChangeNotifier {
@@ -126,6 +135,166 @@ class AppProvider extends ChangeNotifier {
   }
 }
 
+class AICoachService {
+  late final GenerativeModel _model;
+  late final ChatSession _chat;
+
+  AICoachService() {
+    _model = FirebaseAI.googleAI().generativeModel(model: 'gemini-3.8-flash');
+
+    _chat = _model.startChat();
+  }
+
+  Future<String> sendMessage(String message) async {
+    try {
+      final prompt =
+          '''
+You are the official AI Baseball Coach for Approach Baseball.
+
+Help players improve their:
+- Hitting
+- Pitching
+- Strength
+- Mobility
+- Speed
+- Baseball mechanics
+
+Give practical advice and step-by-step drills.
+Include sets and repetitions when appropriate.
+Be encouraging and easy to understand.
+
+Player question: $message
+''';
+
+      final response = await _chat.sendMessage(Content.text(prompt));
+
+      return response.text ?? 'No response received.';
+    } catch (e, stackTrace) {
+  debugPrint('AI COACH ERROR: $e');
+  debugPrint('STACK TRACE: $stackTrace');
+
+  return 'AI Error: $e';
+}
+  }
+}
+
+class AICoachPage extends StatefulWidget {
+  const AICoachPage({super.key});
+
+  @override
+  State<AICoachPage> createState() => _AICoachPageState();
+}
+
+class _AICoachPageState extends State<AICoachPage> {
+  final AICoachService _coach = AICoachService();
+  final TextEditingController _controller = TextEditingController();
+
+  final List<Map<String, String>> _messages = [];
+
+  bool _loading = false;
+
+  Future<void> sendMessage() async {
+    final message = _controller.text.trim();
+
+    if (message.isEmpty || _loading) return;
+
+    setState(() {
+      _messages.add({'role': 'user', 'text': message});
+      _loading = true;
+    });
+
+    _controller.clear();
+
+    final answer = await _coach.sendMessage(message);
+
+    if (!mounted) return;
+
+    setState(() {
+      _messages.add({'role': 'ai', 'text': answer});
+      _loading = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('AI BASEBALL COACH')),
+      body: Column(
+        children: [
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: _messages.length,
+              itemBuilder: (context, index) {
+                final message = _messages[index];
+                final isUser = message['role'] == 'user';
+
+                return Align(
+                  alignment: isUser
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft,
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(15),
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.of(context).size.width * 0.8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isUser ? Colors.white : Colors.grey.shade900,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      message['text']!,
+                      style: TextStyle(
+                        color: isUser ? Colors.black : Colors.white,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: CircularProgressIndicator(),
+            ),
+
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    decoration: const InputDecoration(
+                      hintText: 'Ask your baseball coach...',
+                      border: OutlineInputBorder(),
+                    ),
+                    onSubmitted: (_) => sendMessage(),
+                  ),
+                ),
+                IconButton(
+                  onPressed: _loading ? null : sendMessage,
+                  icon: const Icon(Icons.send),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // MAIN APP
 
 class ApproachBaseballApp extends StatelessWidget {
@@ -156,7 +325,6 @@ class ApproachBaseballApp extends StatelessWidget {
 
 // HOME PAGE
 
-
 class BaseballHomePage extends StatelessWidget {
   const BaseballHomePage({super.key});
 
@@ -168,10 +336,7 @@ class BaseballHomePage extends StatelessWidget {
       appBar: AppBar(
         title: const Text(
           'APPROACH BASEBALL',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            letterSpacing: 1.5,
-          ),
+          style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.5),
         ),
         actions: [
           // PROFILE BUTTON
@@ -181,9 +346,7 @@ class BaseballHomePage extends StatelessWidget {
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(
-                  builder: (_) => const ProfilePage(),
-                ),
+                MaterialPageRoute(builder: (_) => const ProfilePage()),
               );
             },
           ),
@@ -241,8 +404,7 @@ class BaseballHomePage extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.all(14),
                         child: Column(
-                          mainAxisAlignment:
-                              MainAxisAlignment.center,
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             const Icon(
                               Icons.sports_baseball,
@@ -294,10 +456,7 @@ class BaseballHomePage extends StatelessWidget {
                       child: ListTile(
                         leading: CircleAvatar(
                           backgroundColor: Colors.black,
-                          child: Icon(
-                            _getIcon(index),
-                            color: Colors.white,
-                          ),
+                          child: Icon(_getIcon(index), color: Colors.white),
                         ),
                         title: Text(
                           provider.itemNames[index],
@@ -309,9 +468,7 @@ class BaseballHomePage extends StatelessWidget {
                         ),
                         subtitle: Text(
                           provider.descriptions[index],
-                          style: const TextStyle(
-                            color: Colors.black54,
-                          ),
+                          style: const TextStyle(color: Colors.black54),
                         ),
                         trailing: const Icon(
                           Icons.arrow_forward_ios,
@@ -326,8 +483,7 @@ class BaseballHomePage extends StatelessWidget {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) =>
-                                  const TrainingDetailsPage(),
+                              builder: (_) => const TrainingDetailsPage(),
                             ),
                           );
                         },
@@ -336,6 +492,26 @@ class BaseballHomePage extends StatelessWidget {
                   },
                 ),
               ),
+
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.all(16),
+                  ),
+                  icon: const Icon(Icons.smart_toy),
+                  label: const Text('AI BASEBALL COACH'),
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const AICoachPage()),
+                    );
+                  } 
+                 ),
+              ),
+              const SizedBox(height: 10),
 
               SizedBox(
                 width: double.infinity,
@@ -350,9 +526,7 @@ class BaseballHomePage extends StatelessWidget {
                   onPressed: () {
                     Navigator.push(
                       context,
-                      MaterialPageRoute(
-                        builder: (_) => const ApiPage(),
-                      ),
+                      MaterialPageRoute(builder: (_) => const ApiPage()),
                     );
                   },
                 ),
@@ -841,7 +1015,6 @@ class AuthGate extends StatelessWidget {
   }
 }
 
-
 //login screen
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -860,45 +1033,42 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
- Future<void> _submit(bool isSignUp) async {
-  final auth = FirebaseAuth.instance;
+  Future<void> _submit(bool isSignUp) async {
+    final auth = FirebaseAuth.instance;
 
-  final email = _email.text.trim();
-  final password = _password.text;
+    final email = _email.text.trim();
+    final password = _password.text;
 
-  if (email.isEmpty || password.isEmpty) {
-    setState(() {
-      _error = 'Please enter your email and password.';
-    });
-    return;
-  }
-
-  setState(() {
-    _error = '';
-  });
-
-  try {
-    if (isSignUp) {
-      await auth.createUserWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
-    } else {
-      await auth.signInWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
+    if (email.isEmpty || password.isEmpty) {
+      setState(() {
+        _error = 'Please enter your email and password.';
+      });
+      return;
     }
-  } on FirebaseAuthException catch (e) {
+
     setState(() {
-      _error = e.message ?? 'Something went wrong.';
+      _error = '';
     });
-  } catch (e) {
-    setState(() {
-      _error = 'Unable to connect. Please try again.';
-    });
+
+    try {
+      if (isSignUp) {
+        await auth.createUserWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+      } else {
+        await auth.signInWithEmailAndPassword(email: email, password: password);
+      }
+    } on FirebaseAuthException catch (e) {
+      setState(() {
+        _error = e.message ?? 'Something went wrong.';
+      });
+    } catch (e) {
+      setState(() {
+        _error = 'Unable to connect. Please try again.';
+      });
+    }
   }
-}
 
   @override
   Widget build(BuildContext context) {
@@ -981,9 +1151,8 @@ class _NotesScreenState extends State<NotesScreen> {
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Unable to save note: $e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Unable to save note: $e')));
     }
   }
 
@@ -1018,39 +1187,28 @@ class _NotesScreenState extends State<NotesScreen> {
                     ),
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.add),
-                  onPressed: _addNote,
-                ),
+                IconButton(icon: const Icon(Icons.add), onPressed: _addNote),
               ],
             ),
           ),
 
           Expanded(
             child: StreamBuilder<QuerySnapshot>(
-              stream: _notes
-                  .orderBy('createdAt')
-                  .snapshots(),
+              stream: _notes.orderBy('createdAt').snapshots(),
 
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return Center(
-                    child: Text('Error: ${snapshot.error}'),
-                  );
+                  return Center(child: Text('Error: ${snapshot.error}'));
                 }
 
                 if (!snapshot.hasData) {
-                  return const Center(
-                    child: CircularProgressIndicator(),
-                  );
+                  return const Center(child: CircularProgressIndicator());
                 }
 
                 final docs = snapshot.data!.docs;
 
                 if (docs.isEmpty) {
-                  return const Center(
-                    child: Text('No notes yet.'),
-                  );
+                  return const Center(child: Text('No notes yet.'));
                 }
 
                 return ListView.builder(
