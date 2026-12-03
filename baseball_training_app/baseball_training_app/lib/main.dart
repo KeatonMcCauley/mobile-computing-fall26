@@ -91,7 +91,7 @@ class AppProvider extends ChangeNotifier {
     return exercises[selectedTraining] ?? [];
   }
 
-  int workoutsCompleted = 12;
+  int workoutsCompleted = 0;
   String trainingFocus = 'Hitting';
   String lessons = '2 Upcoming';
 
@@ -135,20 +135,55 @@ class AppProvider extends ChangeNotifier {
   }
 }
 
+
 class AICoachService {
   late final GenerativeModel _model;
   late final ChatSession _chat;
 
   AICoachService() {
-    _model = FirebaseAI.googleAI().generativeModel(model: 'gemini-3.8-flash');
+    _model = FirebaseAI.googleAI().generativeModel(
+      model: 'gemini-3.8-flash',
+    );
 
     _chat = _model.startChat();
   }
 
+  // USER-FRIENDLY ERROR MESSAGES
+
+  String _getFriendlyErrorMessage(Object error) {
+    final errorText = error.toString().toLowerCase();
+
+    if (errorText.contains('api key') ||
+        errorText.contains('unauthenticated') ||
+        errorText.contains('permission denied')) {
+      return 'Our AI Coach is temporarily unavailable. Please try again later.';
+    }
+
+    if (errorText.contains('quota') ||
+        errorText.contains('resource_exhausted') ||
+        errorText.contains('429')) {
+      return 'Our AI Coach is receiving too many requests right now. Please try again in a few minutes.';
+    }
+
+    if (errorText.contains('network') ||
+        errorText.contains('socketexception') ||
+        errorText.contains('connection')) {
+      return 'Unable to connect to the AI Coach. Please check your internet connection and try again.';
+    }
+
+    if (errorText.contains('timeout') ||
+        errorText.contains('deadline_exceeded')) {
+      return 'The AI Coach is taking too long to respond. Please try again.';
+    }
+
+    return 'Something went wrong with the AI Coach. Please try again.';
+  }
+
+  // SEND MESSAGE TO GEMINI
+
   Future<String> sendMessage(String message) async {
     try {
-      final prompt =
-          '''
+      final prompt = '''
 You are the official AI Baseball Coach for Approach Baseball.
 
 Help players improve their:
@@ -166,17 +201,26 @@ Be encouraging and easy to understand.
 Player question: $message
 ''';
 
-      final response = await _chat.sendMessage(Content.text(prompt));
+      final response = await _chat.sendMessage(
+        Content.text(prompt),
+      );
 
-      return response.text ?? 'No response received.';
+      return response.text ??
+          'I couldn\'t generate a response. Please try again.';
     } catch (e, stackTrace) {
-  debugPrint('AI COACH ERROR: $e');
-  debugPrint('STACK TRACE: $stackTrace');
+      // Print technical errors for development
 
-  return 'AI Error: $e';
-}
+      debugPrint('AI COACH ERROR: $e');
+      debugPrint('STACK TRACE: $stackTrace');
+
+      // Return a friendly message to the user
+
+      return _getFriendlyErrorMessage(e);
+    }
   }
 }
+
+// AI COACH PAGE
 
 class AICoachPage extends StatefulWidget {
   const AICoachPage({super.key});
@@ -187,11 +231,15 @@ class AICoachPage extends StatefulWidget {
 
 class _AICoachPageState extends State<AICoachPage> {
   final AICoachService _coach = AICoachService();
-  final TextEditingController _controller = TextEditingController();
+
+  final TextEditingController _controller =
+      TextEditingController();
 
   final List<Map<String, String>> _messages = [];
 
   bool _loading = false;
+
+  // SEND MESSAGE
 
   Future<void> sendMessage() async {
     final message = _controller.text.trim();
@@ -199,7 +247,11 @@ class _AICoachPageState extends State<AICoachPage> {
     if (message.isEmpty || _loading) return;
 
     setState(() {
-      _messages.add({'role': 'user', 'text': message});
+      _messages.add({
+        'role': 'user',
+        'text': message,
+      });
+
       _loading = true;
     });
 
@@ -210,10 +262,16 @@ class _AICoachPageState extends State<AICoachPage> {
     if (!mounted) return;
 
     setState(() {
-      _messages.add({'role': 'ai', 'text': answer});
+      _messages.add({
+        'role': 'ai',
+        'text': answer,
+      });
+
       _loading = false;
     });
   }
+
+  // DISPOSE CONTROLLER
 
   @override
   void dispose() {
@@ -221,38 +279,61 @@ class _AICoachPageState extends State<AICoachPage> {
     super.dispose();
   }
 
+  // BUILD AI COACH SCREEN
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('AI BASEBALL COACH')),
+      appBar: AppBar(
+        title: const Text('AI BASEBALL COACH'),
+      ),
+
       body: Column(
         children: [
+          // CHAT MESSAGES
+
           Expanded(
             child: ListView.builder(
               padding: const EdgeInsets.all(16),
+
               itemCount: _messages.length,
+
               itemBuilder: (context, index) {
                 final message = _messages[index];
+
                 final isUser = message['role'] == 'user';
 
                 return Align(
                   alignment: isUser
                       ? Alignment.centerRight
                       : Alignment.centerLeft,
+
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 12),
+
                     padding: const EdgeInsets.all(15),
+
                     constraints: BoxConstraints(
-                      maxWidth: MediaQuery.of(context).size.width * 0.8,
+                      maxWidth:
+                          MediaQuery.of(context).size.width * 0.8,
                     ),
+
                     decoration: BoxDecoration(
-                      color: isUser ? Colors.white : Colors.grey.shade900,
+                      color: isUser
+                          ? Colors.white
+                          : Colors.grey.shade900,
+
                       borderRadius: BorderRadius.circular(14),
                     ),
+
                     child: Text(
                       message['text']!,
+
                       style: TextStyle(
-                        color: isUser ? Colors.black : Colors.white,
+                        color: isUser
+                            ? Colors.black
+                            : Colors.white,
+
                         fontSize: 15,
                       ),
                     ),
@@ -262,28 +343,38 @@ class _AICoachPageState extends State<AICoachPage> {
             ),
           ),
 
+          // LOADING INDICATOR
+
           if (_loading)
             const Padding(
               padding: EdgeInsets.all(12),
+
               child: CircularProgressIndicator(),
             ),
 
+          // MESSAGE INPUT
+
           Padding(
             padding: const EdgeInsets.all(12),
+
             child: Row(
               children: [
                 Expanded(
                   child: TextField(
                     controller: _controller,
+
                     decoration: const InputDecoration(
                       hintText: 'Ask your baseball coach...',
                       border: OutlineInputBorder(),
                     ),
+
                     onSubmitted: (_) => sendMessage(),
                   ),
                 ),
+
                 IconButton(
                   onPressed: _loading ? null : sendMessage,
+
                   icon: const Icon(Icons.send),
                 ),
               ],
